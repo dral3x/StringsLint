@@ -98,10 +98,17 @@ public struct SwiftParser: LocalizableParser {
         /// Appends one line of code, separating it from the previous one
         /// the way a developer would write it on a single line
         /// (`Button(` + `"key",` → `Button("key",`).
-        mutating func append(_ code: String, lineNumber: Int) {
+        ///
+        /// With `asSeparateStatement`, the code is kept apart from what comes
+        /// before it, so that no pattern can match across the two.
+        mutating func append(_ code: String, lineNumber: Int, asSeparateStatement: Bool = false) {
             guard !code.isEmpty else { return }
 
-            if !self.text.isEmpty {
+            if asSeparateStatement {
+                if !self.text.isEmpty {
+                    self.text += "; "
+                }
+            } else if !self.text.isEmpty {
                 // Swift allows a trailing comma before the closing parenthesis
                 if code.hasPrefix(")"), self.text.hasSuffix(",") {
                     self.text.removeLast()
@@ -143,6 +150,7 @@ public struct SwiftParser: LocalizableParser {
 
         while index < lines.count {
             var chunk = SourceChunk()
+            var interpolations = [(code: String, lineNumber: Int)]()
             var openParentheses = 0
             var isJoining = false
 
@@ -151,7 +159,9 @@ public struct SwiftParser: LocalizableParser {
                 let scan = Self.scanCode(line)
 
                 if !self.hasIgnoreThisLineComment(line) {
-                    chunk.append(normalizeKeysWithInterpolation(scan.code), lineNumber: index + 1)
+                    let normalized = self.normalizeKeysWithInterpolation(scan.code)
+                    chunk.append(normalized.text, lineNumber: index + 1)
+                    interpolations += normalized.interpolations.map { (code: $0, lineNumber: index + 1) }
                 }
 
                 if isJoining {
@@ -163,6 +173,16 @@ public struct SwiftParser: LocalizableParser {
 
                 index += 1
             } while isJoining && openParentheses > 0 && index < lines.count
+
+            // Code inside interpolations goes after the rest of the chunk,
+            // as separate statements, keeping the line it was found on.
+            // It can contain interpolations itself.
+            while !interpolations.isEmpty {
+                let (code, lineNumber) = interpolations.removeFirst()
+                let normalized = self.normalizeKeysWithInterpolation(code)
+                chunk.append(normalized.text, lineNumber: lineNumber, asSeparateStatement: true)
+                interpolations += normalized.interpolations.map { (code: $0, lineNumber: lineNumber) }
+            }
 
             chunks.append(chunk)
         }
@@ -220,13 +240,20 @@ public struct SwiftParser: LocalizableParser {
         }
     }
 
-    private func normalizeKeysWithInterpolation(_ input: String) -> String {
+    /// Replaces every string interpolation `\(...)` with `%@`, so that
+    /// `"abc.\(count)"` is matched as the key `abc.%@`.
+    ///
+    /// Also returns the code that was inside each interpolation, because it
+    /// can contain localized strings too, e.g.
+    /// `"[\(NSLocalizedString("key", comment: ""))](https://...)"`.
+    private func normalizeKeysWithInterpolation(_ input: String) -> (text: String, interpolations: [String]) {
         var result = input
+        var interpolations = [String]()
         var searchStart = result.startIndex
 
         while let startRange = result.range(of: "\\(", range: searchStart ..< result.endIndex) {
             var parenCount = 1
-            var currentIndex = result.index(after: startRange.upperBound)
+            var currentIndex = startRange.upperBound
 
             while currentIndex < result.endIndex && parenCount > 0 {
                 let char = result[currentIndex]
@@ -239,6 +266,9 @@ public struct SwiftParser: LocalizableParser {
             }
 
             if parenCount == 0 {
+                let bodyEnd = result.index(before: currentIndex)
+                interpolations.append(String(result[startRange.upperBound ..< bodyEnd]))
+
                 let fullRange = startRange.lowerBound ..< currentIndex
                 result.replaceSubrange(fullRange, with: "%@")
                 searchStart = startRange.lowerBound
@@ -248,13 +278,13 @@ public struct SwiftParser: LocalizableParser {
             }
         }
 
-        return result
+        return (result, interpolations)
     }
 
     private func extractLocalizedStrings(from chunk: SourceChunk, file: File) -> [LocalizedString] {
         let text = chunk.text
         let fullRange = NSRange(text.startIndex..., in: text)
-        var found = [(lineNumber: Int, string: LocalizedString)]()
+        var found = [(lineNumber: Int, offset: Int, string: LocalizedString)]()
 
         func string(in range: NSRange) -> String? {
             guard range.location != NSNotFound, let range = Range(range, in: text) else { return nil }
@@ -264,7 +294,7 @@ public struct SwiftParser: LocalizableParser {
         func add(key: String, table: String, value: String?, at offset: Int) {
             let lineNumber = chunk.lineNumber(at: offset)
             let location = Location(file: file, line: lineNumber)
-            found.append((lineNumber: lineNumber ?? 0, string: LocalizedString(key: key, table: table, value: value, locale: .none, location: location)))
+            found.append((lineNumber: lineNumber ?? 0, offset: offset, string: LocalizedString(key: key, table: table, value: value, locale: .none, location: location)))
         }
 
         // Foundation, String(localized:)
@@ -337,9 +367,10 @@ public struct SwiftParser: LocalizableParser {
             }
         }
 
-        // Keep the strings in the order of the lines they were found on
-        return found.enumerated()
-            .sorted { ($0.element.lineNumber, $0.offset) < ($1.element.lineNumber, $1.offset) }
-            .map { $0.element.string }
+        // Keep the strings in the order they appear in the code: by line,
+        // then left to right (code inside interpolations comes last)
+        return found
+            .sorted { ($0.lineNumber, $0.offset) < ($1.lineNumber, $1.offset) }
+            .map { $0.string }
     }
 }
