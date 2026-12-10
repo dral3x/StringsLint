@@ -44,14 +44,19 @@ public struct SwiftParser: LocalizableParser {
             "Button",
             "TextField",
             "Toggle",
+            "ProgressView",
+            "Label",
+            "DatePicker",
             "LocalizedStringKey",
             ".accessibilityLabel",
             ".navigationTitle",
+            ".alert",
+            ".confirmationDialog",
         ]
         // Types must start on a word boundary, so that e.g. `FormTextField(`
-        // is not taken for `TextField(`
+        // is not taken for `TextField(`; modifiers must start with a dot.
         return tags
-            .map { $0.hasPrefix(".") ? $0 : "(?<!\\w)\($0)" }
+            .map { $0.hasPrefix(".") ? "\\.\($0.dropFirst())" : "(?<!\\w)\($0)" }
             .joined(separator: "|")
     }
 
