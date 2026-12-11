@@ -400,6 +400,181 @@ class SwiftParserTests: ParserTestCase {
         XCTAssertEqual(results[0].location, Location(file: file, line: 1))
     }
     
+    func testFoundationStringInsideInterpolation() throws {
+        let content = """
+        let other = 1
+        let markdown = "[\\(NSLocalizedString("abc", comment: ""))](https://example.com/terms)"
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+    }
+
+    func testStringsInsideNestedInterpolations() throws {
+        let content = """
+        Text("abc.\\(String(localized: "def \\(NSLocalizedString("ghi", comment: ""))"))")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.map(\.key), ["abc.%@", "def %@", "ghi"])
+        XCTAssertEqual(results.map(\.location), Array(repeating: Location(file: file, line: 1), count: 3))
+    }
+
+    func testStringInsideInterpolationInMultiLineCall() throws {
+        let content = """
+        Text(
+            "abc.\\(NSLocalizedString("def", comment: ""))",
+            tableName: "First"
+        )
+        Text("ghi")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 3)
+
+        XCTAssertEqual(results[0].key, "abc.%@")
+        XCTAssertEqual(results[0].table, "First")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].table, "Localizable")
+        XCTAssertEqual(results[1].location, Location(file: file, line: 2))
+
+        XCTAssertEqual(results[2].key, "ghi")
+        XCTAssertEqual(results[2].location, Location(file: file, line: 5))
+    }
+
+    func testUnclosedInterpolationAtEndOfLine() throws {
+        let content = """
+        let text = "abc \\(
+        Text("def")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].key, "def")
+    }
+
+    func testProgressView() throws {
+        let content = """
+        ProgressView("abc")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+    }
+
+    func testLabel() throws {
+        let content = """
+        Label("abc", systemImage: "chevron.left")
+        Label("def", image: DesignSystemIcons.gearOutline24.name)
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 2)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].table, "Localizable")
+        XCTAssertEqual(results[1].locale, .none)
+        XCTAssertEqual(results[1].location, Location(file: file, line: 2))
+    }
+
+    func testDatePicker() throws {
+        let content = """
+        DatePicker("abc", selection: $date, in: validDateRange)
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+    }
+
+    func testAlert() throws {
+        let content = """
+        .alert("abc", isPresented: $showAlert, actions: {
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+    }
+
+    func testConfirmationDialog() throws {
+        let content = """
+        .confirmationDialog("abc", isPresented: $showDialog, titleVisibility: .hidden) {
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+    }
+
+    func testModifiersRequireLeadingDot() throws {
+        let content = """
+        showalert("abc")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 0)
+    }
+
     func testKeysWithInterpolation() throws {
         let content = """
         Text("abc.\\(state.episodeTitle)") 
@@ -432,5 +607,199 @@ class SwiftParserTests: ParserTestCase {
         XCTAssertEqual(results[0].table, "Localizable")
         XCTAssertEqual(results[0].locale, .none)
         XCTAssertEqual(results[0].location, Location(file: file, line: 1))
+    }
+
+    func testButtonWithKeyOnNextLine() throws {
+        let content = """
+        VStack {
+            Button(
+                "abc",
+                action: {
+                    state.showTOSSheet = true
+                }
+            )
+            Text("def")
+        }
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 2)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].locale, .none)
+        XCTAssertEqual(results[0].location, Location(file: file, line: 3))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].location, Location(file: file, line: 8))
+    }
+
+    func testButtonWithCommentAfterOpenParenthesis() throws {
+        let content = """
+        Button( // confirm
+            "abc", // the title
+            action: {}
+        )
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+    }
+
+    func testTextWithTableOnMultipleLines() throws {
+        let content = """
+        Text(
+            "abc",
+            tableName: "First",
+        )
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "First")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+    }
+
+    func testFoundationStringsOnMultipleLines() throws {
+        let content = """
+        let first = NSLocalizedString(
+            "abc",
+            comment: "blabla"
+        )
+        let second = String(
+            localized: "def"
+        )
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 2)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].table, "Localizable")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].table, "Localizable")
+        XCTAssertEqual(results[1].location, Location(file: file, line: 6))
+    }
+
+    func testMultipleStringsInsideMultiLineCall() throws {
+        let content = """
+        Button(
+            "abc",
+            action: {
+                print(NSLocalizedString("def", comment: ""))
+            }
+        )
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 2)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].location, Location(file: file, line: 4))
+    }
+
+    func testParenthesesInsideStringsDoNotEndMultiLineCall() throws {
+        let content = """
+        Button(
+            "abc",
+            action: { print(":) // not a comment") }
+        )
+        Text("def")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 2)
+
+        XCTAssertEqual(results[0].key, "abc")
+        XCTAssertEqual(results[0].location, Location(file: file, line: 2))
+
+        XCTAssertEqual(results[1].key, "def")
+        XCTAssertEqual(results[1].location, Location(file: file, line: 5))
+    }
+
+    func testUnclosedParenthesisDoesNotSwallowFollowingLines() throws {
+        let content = """
+        Button(
+            "abc"
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].key, "abc")
+    }
+
+    func testCustomViewsEndingWithSwiftUINamesAreIgnored() throws {
+        let content = """
+        FormTextField("abc", text: $text)
+        MyText("def", tableName: "First")
+        SwiftUI.Text("ghi")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].key, "ghi")
+    }
+
+    func testCommentedOutCodeIsIgnored() throws {
+        let content = """
+        // Text("abc")
+        Text("def") // Text("ghi")
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results[0].key, "def")
+    }
+
+    func testIgnoreWithKeyOnNextLine() throws {
+        let content = """
+        Button(
+            "abc", //stringslint:ignore
+            action: {}
+        )
+        """
+        let file = try self.createTempFile("test1.swift", with: content)
+
+        let parser = SwiftParser()
+        let results = try parser.parse(file: file)
+
+        XCTAssertEqual(results.count, 0)
     }
 }
